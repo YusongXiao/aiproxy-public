@@ -1,0 +1,43 @@
+{
+  "config": {
+    "target_url": "https://ark.cn-beijing.volces.com/api/v3/chat/completions",
+    "api_key": "yourapikey",
+    "model_map": {
+      "deepseek-r1:8b": "kimi-k2-thinking-251104",
+      "qwen3-next:latest": "doubao-seed-1-6-251015",
+      "qwen3-vl:latest": "doubao-seed-1-6-flash-250828",
+      "qwen3:latest": "deepseek-v3-2-251201"
+    },
+    "ignore_cert_errors": true,
+    "providers": [
+      {
+        "id": "provider-1766390800996",
+        "name": "Volcengine",
+        "target_url": "https://ark.cn-beijing.volces.com/api/v3/chat/completions",
+        "api_key": "yourapikey",
+        "model_map": {
+          "deepseek-r1:8b": "kimi-k2-thinking-251104",
+          "qwen3-next:latest": "doubao-seed-1-6-251015",
+          "qwen3-vl:latest": "doubao-seed-1-6-flash-250828",
+          "qwen3:latest": "deepseek-v3-2-251201"
+        }
+      },
+      {
+        "id": "provider-1766390829899",
+        "name": "Gemini",
+        "target_url": "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+        "api_key": "yourapikey",
+        "model_map": {
+          "qwen3-vl:235b": "gemini-3-pro-preview",
+          "qwen3-vl:30b": "gemini-2.5-pro",
+          "qwen3-vl:32b": "gemini-3-flash-preview",
+          "qwen3-vl:8b": "gemini-2.5-flash"
+        }
+      }
+    ]
+  },
+  "credentials": {
+    "username": "admin--oSrl7",
+    "password": "yourpassword"
+  }
+}
