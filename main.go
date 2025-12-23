@@ -21,11 +21,8 @@ import (
 
 // RuntimeConfig holds values that may be edited in the admin UI.
 type RuntimeConfig struct {
-	TargetURL        string            `json:"target_url"`
-	APIKey           string            `json:"api_key"`
-	ModelMap         map[string]string `json:"model_map"`
-	IgnoreCertErrors bool              `json:"ignore_cert_errors"`
-	Providers        []Provider        `json:"providers"`
+	IgnoreCertErrors bool       `json:"ignore_cert_errors"`
+	Providers        []Provider `json:"providers"`
 }
 
 // Provider represents an external API provider.
@@ -58,8 +55,14 @@ type ServerState struct {
 	statePath string
 }
 
-const (
-	configPath      = "config.json"
+var (
+	// Allow overriding config path via env for container persistence
+	configPath = func() string {
+		if p := os.Getenv("CONFIG_PATH"); p != "" {
+			return p
+		}
+		return "config.json"
+	}()
 	sessionCookie   = "aiproxy_admin_session"
 	sessionDuration = 24 * time.Hour
 )
@@ -82,9 +85,6 @@ func loadOrInitState() (*ServerState, bool) {
 		if err := json.Unmarshal(data, &fromFile); err != nil {
 			log.Fatalf("Failed to parse %s: %v", configPath, err)
 		}
-		if fromFile.Config.ModelMap == nil {
-			fromFile.Config.ModelMap = map[string]string{}
-		}
 		if fromFile.Config.Providers == nil {
 			fromFile.Config.Providers = []Provider{}
 		}
@@ -103,19 +103,10 @@ func loadOrInitState() (*ServerState, bool) {
 	}
 
 	// Initialize from environment
-	targetURL := os.Getenv("TARGET_API_URL")
-	apiKey := os.Getenv("TARGET_API_KEY")
-	if targetURL == "" {
-		log.Fatal("Error: TARGET_API_URL environment variable is required when no config.json exists.")
-	}
-
 	username := "admin-" + randomString(6)
 	password := randomString(14)
 
 	initConfig := RuntimeConfig{
-		TargetURL: targetURL,
-		APIKey:    apiKey,
-		ModelMap:  map[string]string{},
 		Providers: []Provider{},
 	}
 	creds := AdminCredentials{Username: username, Password: password}
@@ -159,9 +150,6 @@ func (s *ServerState) getConfig() RuntimeConfig {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	cfg := s.config
-	if cfg.ModelMap == nil {
-		cfg.ModelMap = map[string]string{}
-	}
 	if cfg.Providers == nil {
 		cfg.Providers = []Provider{}
 	}
@@ -194,17 +182,7 @@ func (s *ServerState) resolveProvider(userModel string) (string, string, string)
 		}
 	}
 
-	// 2. Fallback to global default
-	backendModel := userModel
-	if mapped, ok := s.config.ModelMap[userModel]; ok && mapped != "" {
-		backendModel = mapped
-	}
-	
-	targetURL := s.config.TargetURL
-	// Also support {model} in default URL if needed, though usually not for standard OpenAI
-	targetURL = strings.ReplaceAll(targetURL, "{model}", backendModel)
-
-	return targetURL, s.config.APIKey, backendModel
+	return "", "", ""
 }
 
 // updateConfig applies new values and persists them.
@@ -222,14 +200,6 @@ func (s *ServerState) getHTTPClient() *http.Client {
 		return &http.Client{Transport: insecureTransport}
 	}
 	return &http.Client{}
-}
-
-// applyModelMapping returns backend model for requested model.
-func applyModelMapping(cfg RuntimeConfig, requested string) string {
-	if mapped, ok := cfg.ModelMap[requested]; ok && mapped != "" {
-		return mapped
-	}
-	return requested
 }
 
 // createSession issues a new session token.
@@ -336,65 +306,6 @@ func (s *ServerState) handleAdminPage(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprint(w, adminPageHTML(cfg))
 }
 
-// handleSaveSettings updates target URL and API key.
-func (s *ServerState) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Bad request", http.StatusBadRequest)
-		return
-	}
-	cfg := s.getConfig()
-	newURL := strings.TrimSpace(r.Form.Get("target_url"))
-	newKey := strings.TrimSpace(r.Form.Get("api_key"))
-	ignoreCert := r.Form.Get("ignore_cert_errors") == "on"
-
-	if newURL == "" {
-		http.Error(w, "目标地址不能为空", http.StatusBadRequest)
-		return
-	}
-	cfg.TargetURL = newURL
-	cfg.APIKey = newKey
-	cfg.IgnoreCertErrors = ignoreCert
-
-	if err := s.updateConfig(cfg); err != nil {
-		http.Error(w, "保存失败", http.StatusInternalServerError)
-		return
-	}
-	http.Redirect(w, r, "/admin", http.StatusFound)
-}
-
-// handleSaveModels updates model mapping table.
-func (s *ServerState) handleSaveModels(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Bad request", http.StatusBadRequest)
-		return
-	}
-	raw := r.Form.Get("model_map")
-	mapping := map[string]string{}
-	lines := strings.Split(raw, "\n")
-	for _, line := range lines {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		parts := strings.SplitN(line, "=", 2)
-		if len(parts) != 2 {
-			continue
-		}
-		front := strings.TrimSpace(parts[0])
-		back := strings.TrimSpace(parts[1])
-		if front != "" && back != "" {
-			mapping[front] = back
-		}
-	}
-	cfg := s.getConfig()
-	cfg.ModelMap = mapping
-	if err := s.updateConfig(cfg); err != nil {
-		http.Error(w, "保存失败", http.StatusInternalServerError)
-		return
-	}
-	http.Redirect(w, r, "/admin", http.StatusFound)
-}
-
 // handleSaveProviders updates the providers list.
 func (s *ServerState) handleSaveProviders(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
@@ -464,15 +375,6 @@ func loginPageHTML(msg string) string {
 
 // adminPageHTML renders the admin dashboard.
 func adminPageHTML(cfg RuntimeConfig) string {
-	var builder strings.Builder
-	for k, v := range cfg.ModelMap {
-		builder.WriteString(k)
-		builder.WriteString("=")
-		builder.WriteString(v)
-		builder.WriteString("\n")
-	}
-	mappingText := builder.String()
-
 	providersJSON, _ := json.Marshal(cfg.Providers)
 	if len(cfg.Providers) == 0 {
 		providersJSON = []byte("[]")
@@ -516,30 +418,6 @@ func adminPageHTML(cfg RuntimeConfig) string {
 		</form>
 	</header>
 	<div class="grid">
-		<div class="card">
-			<h2>默认目标 API 设置</h2>
-			<form method="POST" action="/admin/save-settings">
-				<label>目标 API 地址</label>
-				<input name="target_url" value="` + htmlEscape(cfg.TargetURL) + `" required />
-				<label>API Key（可选）</label>
-				<input name="api_key" value="` + htmlEscape(cfg.APIKey) + `" />
-				<div style="margin-top:12px; display:flex; align-items:center;">
-					<input type="checkbox" name="ignore_cert_errors" id="ignore_cert_errors" style="width:auto; margin-right:8px;" ` + checked(cfg.IgnoreCertErrors) + ` />
-					<label for="ignore_cert_errors" style="margin:0; cursor:pointer;">忽略证书错误 (不安全)</label>
-				</div>
-				<button class="btn" type="submit">保存设置</button>
-			</form>
-		</div>
-		<div class="card">
-			<h2>全局模型映射 (Legacy)</h2>
-			<form method="POST" action="/admin/save-models">
-				<label>前端模型 = 实际调用模型</label>
-				<textarea name="model_map" placeholder="user-facing=backend-model">` + htmlEscape(mappingText) + `</textarea>
-				<small>未匹配到特定供应商时使用的默认映射</small>
-				<button class="btn" type="submit">保存映射</button>
-			</form>
-		</div>
-		
 		<div class="card full-width">
 			<h2>
 				多供应商配置 
@@ -690,7 +568,6 @@ func main() {
 
 	log.Printf("Starting AI Proxy Server...")
 	log.Printf("Listening on port: %s", port)
-	log.Printf("Forwarding to: %s", state.getConfig().TargetURL)
 	if isNew {
 		log.Printf("Admin credentials generated. Username: %s Password: %s", state.creds.Username, state.creds.Password)
 	}
@@ -700,8 +577,6 @@ func main() {
 	// Admin routes
 	http.HandleFunc("/admin/login", state.handleLogin)
 	http.HandleFunc("/admin/logout", state.requireAuth(state.handleLogout))
-	http.HandleFunc("/admin/save-settings", state.requireAuth(state.handleSaveSettings))
-	http.HandleFunc("/admin/save-models", state.requireAuth(state.handleSaveModels))
 	http.HandleFunc("/admin/save-providers", state.requireAuth(state.handleSaveProviders))
 	http.HandleFunc("/admin/save-routes", state.requireAuth(state.handleSaveRoutes))
 	http.HandleFunc("/admin", state.requireAuth(state.handleAdminPage))
@@ -972,8 +847,6 @@ func (p *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cfg := p.state.getConfig()
-
 	// 1. Read the request body
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -987,10 +860,9 @@ func (p *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	isStreamRequest := strings.Contains(string(body), `"stream":true`) || strings.Contains(string(body), `"stream": true`)
 	var payload map[string]interface{}
 	
-	// Default to global config
-	targetURL := cfg.TargetURL
-	apiKey := cfg.APIKey
-	supportsThink := supportsThinking(targetURL)
+	// Default to empty
+	var targetURL, apiKey string
+	var supportsThink bool
 
 	if err := json.Unmarshal(body, &payload); err == nil {
 		if modelVal, ok := payload["model"].(string); ok {
