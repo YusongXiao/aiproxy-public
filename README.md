@@ -12,14 +12,14 @@
 
 ## Docker 部署 (推荐)
 
-已提供构建好的镜像：`ccr.ccs.tencentyun.com/songhappy/aiproxy:latest`
+已提供构建好的镜像：`ccr.ccs.tencentyun.com/songhappy/aiproxy-public:latest`
 
 ### 1. 准备工作
 
 创建一个目录用于存放数据，并进入该目录：
 
 ```bash
-mkdir aiproxy && cd aiproxy
+mkdir aiproxy-public && cd aiproxy-public
 ```
 
 ### 2. 运行命令
@@ -32,11 +32,11 @@ mkdir aiproxy && cd aiproxy
 
 ```bash
 docker run -d \
-  --name aiproxy \
+  --name aiproxy-public \
   --restart always \
   --network host \
   -v $(pwd):/data \
-  ccr.ccs.tencentyun.com/songhappy/aiproxy:latest
+  ccr.ccs.tencentyun.com/songhappy/aiproxy-public:latest
 ```
 
 #### 2. 使用 Gemini (需要代理)
@@ -45,13 +45,13 @@ docker run -d \
 
 ```bash
 docker run -d \
-  --name aiproxy \
+  --name aiproxy-public \
   --restart always \
   --network host \
   -v $(pwd):/data \
   -e HTTP_PROXY="http://127.0.0.1:10808" \
   -e HTTPS_PROXY="http://127.0.0.1:10808" \
-  ccr.ccs.tencentyun.com/songhappy/aiproxy:latest
+  ccr.ccs.tencentyun.com/songhappy/aiproxy-public:latest
 ```
 
 > **注意**: 使用 `--network host` 模式可以让容器直接使用宿主机的网络和代理，端口默认为 `8080`。
@@ -60,12 +60,12 @@ docker run -d \
 
 如果你想从源码运行：
 
-1.  **编译**: `go build -o aiproxy main.go`
+1.  **编译**: `go build -o aiproxy-public main.go`
 2.  **运行**:
     ```bash
     # Linux / macOS
     export PORT=8080
-    ./aiproxy
+    ./aiproxy-public
     ```
 
 ## 配置与使用
@@ -76,7 +76,7 @@ docker run -d \
 
 1.  **获取账号**: 查看容器日志或控制台输出，获取随机生成的管理员账号和密码。
     ```bash
-    docker logs aiproxy
+    docker logs aiproxy-public
     ```
 2.  **登录后台**: 浏览器访问 `http://<服务器IP>:8080/admin`。
 3.  **添加供应商**: 在后台添加你需要的 AI 供应商（如 DeepSeek、Volcengine、Gemini 等），配置对应的 API Key 和模型映射。
